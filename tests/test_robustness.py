@@ -75,3 +75,46 @@ def test_corrupt_frame2_is_rejected_and_get_frame_keeps_working(client, post_fra
     frame = client.get("/get_frame")
     assert frame.status_code == 200
     assert frame.get_json()["status"] == "success"
+
+
+# --- 깨진 프레임: Object Detector·Raspberry Pi -------------------------------------------------------
+
+def _post_corrupt(client, source):
+    if source == "cpp":
+        return client.post("/update_cpp_frame", data={
+            "image": (io.BytesIO(b"not a jpeg"), "a.jpg"), "objectCount": "3", "percentage": "70"},
+            content_type="multipart/form-data")
+    return client.post("/update_rpi_frame", data={
+        "frame": (io.BytesIO(b"not a jpeg"), "a.jpg"), "face_count": "3", "body_count": "3"},
+        content_type="multipart/form-data")
+
+
+def test_corrupt_cpp_frame_is_rejected_and_state_is_kept(server, client, post_frame):
+    assert post_frame("cpp", 1).status_code == 200
+    rows = len(server.state.excel_data_cpp)
+    response = _post_corrupt(client, "cpp")
+    assert response.status_code == 400
+    assert response.get_json()["status"] == "error"
+    # 이전 정상 프레임·카운트·로그가 그대로 남는다
+    body = client.get("/get_cpp_frame").get_json()
+    assert body["status"] == "success"
+    assert body["object_count"] == 1
+    assert body["percentage"] == 50
+    assert body["cumulative_count"] == 1
+    assert len(server.state.excel_data_cpp) == rows
+
+
+def test_corrupt_rpi_frame_is_rejected_and_state_is_kept(server, client, post_frame):
+    assert post_frame("rpi", 1).status_code == 200
+    rows = len(server.state.excel_data_rpi)
+    response = _post_corrupt(client, "rpi")
+    assert response.status_code == 400
+    assert response.get_json()["status"] == "error"
+    body = client.get("/get_rpi_frame").get_json()
+    assert body["status"] == "success"
+    assert body["face_count"] == 1
+    assert body["body_count"] == 1
+    assert body["cumulative_face_count"] == 1
+    assert body["cumulative_body_count"] == 1
+    assert len(server.state.excel_data_rpi) == rows
+

@@ -265,8 +265,13 @@ def update_cpp_frame():
         object_count = int(request.form['objectCount'])
         percentage = float(request.form['percentage'])
 
+        frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
+        if frame is None:
+            # 깨진 이미지는 받지 않는다 (기존 프레임·카운트·로그 유지).
+            return jsonify({"status": "error", "message": "이미지를 디코딩할 수 없습니다: ['image']"}), 400
+
         with state.lock:
-            state.cpp_frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
+            state.cpp_frame = frame
             state.cpp_object_count = object_count
             state.cpp_percentage = percentage
             state.cpp_cumulative_count += object_count
@@ -306,8 +311,13 @@ def update_rpi_frame():
         face_count = int(request.form['face_count'])
         body_count = int(request.form['body_count'])  # 바디 카운트 추가
 
+        frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
+        if frame is None:
+            # 깨진 이미지는 받지 않는다 (기존 프레임·카운트·로그 유지).
+            return jsonify({"status": "error", "message": "이미지를 디코딩할 수 없습니다: ['frame']"}), 400
+
         with state.lock:
-            state.rpi_frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
+            state.rpi_frame = frame
             state.rpi_face_count = face_count
             state.body_count = body_count
 
