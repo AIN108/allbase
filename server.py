@@ -212,6 +212,9 @@ def update_frame():
     try:
         file1 = request.files['frame1']
         file2 = request.files['frame2']
+        # 폼 값 파싱·검증을 먼저 끝낸다. 실패하면 프레임을 포함해 아무 상태도 바꾸지 않는다.
+        face_count = int(request.form['face_count'])
+        video_playing = request.form['video_playing'] == 'True'
         npimg1 = np.frombuffer(file1.read(), np.uint8)
         npimg2 = np.frombuffer(file2.read(), np.uint8)
         frame1 = cv2.imdecode(npimg1, cv2.IMREAD_COLOR)
@@ -224,8 +227,7 @@ def update_frame():
         with state.lock:
             state.current_frame1 = frame1
             state.current_frame2 = frame2
-            state.face_count = int(request.form['face_count'])
-            video_playing = request.form['video_playing'] == 'True'
+            state.face_count = face_count
 
             # 누적된 Face Count와 Video Play Time 업데이트
             state.cumulative_face_count += state.face_count

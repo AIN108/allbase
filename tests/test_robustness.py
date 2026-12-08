@@ -1,6 +1,7 @@
 """수신·내보내기 안정성: 날씨 로그 내보내기 경로, 업로드 크기 제한, 깨진 프레임 거부."""
 import io
 
+import pytest
 from conftest import jpeg_bytes
 
 WEATHER = {"temperature": "37.5-export-marker", "humidity": "60", "weather": "맑음",
@@ -118,3 +119,24 @@ def test_corrupt_rpi_frame_is_rejected_and_state_is_kept(server, client, post_fr
     assert body["cumulative_body_count"] == 1
     assert len(server.state.excel_data_rpi) == rows
 
+
+# --- /update_frame 입력 검증 순서 ------------------------------------------------------------------
+
+@pytest.mark.parametrize("form", [
+    {"face_count": "x", "video_playing": "False"},  # 정수가 아님
+    {"video_playing": "False"},                     # face_count 누락
+    {"face_count": "1"},                            # video_playing 누락
+])
+def test_update_frame_bad_form_does_not_replace_frames(server, client, post_frame, form):
+    assert post_frame("onecam", face_count=2).status_code == 200  # 검은 프레임(값 0)
+    before = (server.state.current_frame1, server.state.current_frame2, server.state.cumulative_face_count)
+    rows = len(server.state.excel_data_onecam)
+    bright = jpeg_bytes(value=255)
+    response = client.post("/update_frame", data={
+        "frame1": (io.BytesIO(bright), "a.jpg"), "frame2": (io.BytesIO(bright), "b.jpg"), **form},
+        content_type="multipart/form-data")
+    assert response.status_code == 400
+    assert server.state.current_frame1 is before[0]
+    assert server.state.current_frame2 is before[1]
+    assert server.state.cumulative_face_count == before[2]
+    assert len(server.state.excel_data_onecam) == rows
