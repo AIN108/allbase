@@ -322,7 +322,7 @@
 
         // 로그 데이터 엑셀로 내보내기
         function exportOneCamData() {
-            window.location.href = '/export_monitor_data';
+            window.location.href = '/export_monitor_data?log=onecam_advance';
             // 로그에 내보내기 작업 기록 (타임스탬프 제거)
             $('#onecam-log').prepend($('<p>').text(`로그 데이터 내보내기 요청됨`));
         }

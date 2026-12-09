@@ -214,3 +214,42 @@ def test_same_frame_is_encoded_once(server, client, post_frame, monkeypatch):
     post_frame("rpi", 1, jpg=bright)
     assert client.get("/get_rpi_frame").get_json()["frame"] != first[0]
     assert count["n"] == 2
+
+
+# --- /export_monitor_data: 내보낼 로그를 쿼리 파라미터로 지정 -------------------------------------------
+
+@pytest.mark.parametrize("query,referrer,expected", [
+    ("?log=onecam_advance", None, "onecam_advance"),               # Referer 없이도 OneCam Advanced 로그
+    ("?log=monitor", "http://host/onecam_advance", "monitor"),     # 파라미터가 Referer보다 우선
+    ("?log=onecam_advance", "http://host/sound", "onecam_advance"),
+    ("", "http://host/onecam_advance", "onecam_advance"),          # 파라미터가 없으면 기존처럼 Referer로 판단
+    ("", None, "monitor"),
+])
+def test_export_monitor_data_log_selection(client, post_frame, tmp_path, query, referrer, expected):
+    import pandas as pd
+
+    post_frame("advance", 2)
+    response = client.get("/export_monitor_data" + query, headers={"Referer": referrer} if referrer else {})
+    assert response.status_code == 200
+    filename = response.get_json()["filename"]
+    assert filename.endswith(f"_{expected}_log.xlsx")
+    df = pd.read_excel(tmp_path / "logs" / filename)
+    assert df.iloc[-1]["Event"] == "Export Log"
+    if expected == "onecam_advance":
+        assert df.iloc[-1]["Face Count"] == 2
+
+
+def test_export_monitor_data_rejects_unknown_log(server, client):
+    rows = (len(server.state.excel_data_monitor), len(server.state.excel_data_onecam_advance))
+    response = client.get("/export_monitor_data?log=rpi")
+    assert response.status_code == 400
+    body = response.get_json()
+    assert body["status"] == "error" and "monitor" in body["message"] and "onecam_advance" in body["message"]
+    assert (len(server.state.excel_data_monitor), len(server.state.excel_data_onecam_advance)) == rows
+
+
+@pytest.mark.parametrize("template,log", [("onecam_advance.html", "onecam_advance"), ("sound.html", "monitor")])
+def test_dashboards_name_the_log_they_export(template, log):
+    html = (ROOT / "templates" / template).read_text(encoding="utf-8")
+    assert f"/export_monitor_data?log={log}" in html
+    assert "'/export_monitor_data'" not in html
