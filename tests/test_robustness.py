@@ -1,4 +1,5 @@
 """수신·내보내기 안정성: 날씨 로그 내보내기 경로, 업로드 크기 제한, 깨진 프레임 거부."""
+import base64
 import io
 
 import pytest
@@ -140,3 +141,69 @@ def test_update_frame_bad_form_does_not_replace_frames(server, client, post_fram
     assert server.state.current_frame2 is before[1]
     assert server.state.cumulative_face_count == before[2]
     assert len(server.state.excel_data_onecam) == rows
+
+
+# --- OneCam Advanced 프레임 · 빈 파일 -------------------------------------------------------------
+
+def _advance_state(server):
+    s = server.state
+    return (s.current_frame, s.advance_face_count, s.advance_cumulative_face_count, s.video_playing,
+            len(s.excel_data_onecam_advance))
+
+
+@pytest.mark.parametrize("frame_data", [
+    base64.b64encode(b"not a jpeg").decode(),  # base64는 맞지만 이미지가 아님
+    "!!!not-base64!!!",                          # base64가 아님
+])
+def test_corrupt_advance_frame_is_rejected_and_state_is_kept(server, client, post_frame, frame_data):
+    assert post_frame("advance", 1).status_code == 200
+    before = _advance_state(server)
+    response = client.post("/update_onecam_advance_frame", json={
+        "face_count": 5, "video_playing": "True", "frame_data": frame_data})
+    assert response.status_code == 400
+    body = response.get_json()
+    assert body["status"] == "error"
+    assert body["message"] == "이미지를 디코딩할 수 없습니다: ['frame_data']"
+    after = _advance_state(server)
+    assert after[0] is before[0] and after[1:] == before[1:]
+    assert client.get("/get_onecam_advance_frame").get_json()["face_count"] == 1
+
+
+def test_advance_bad_face_count_keeps_state(server, client, post_frame):
+    assert post_frame("advance", 1).status_code == 200
+    before = _advance_state(server)
+    response = client.post("/update_onecam_advance_frame", json={
+        "face_count": "x", "video_playing": "True", "frame_data": base64.b64encode(jpeg_bytes(value=255)).decode()})
+    assert response.status_code == 400
+    after = _advance_state(server)
+    assert after[0] is before[0] and after[1:] == before[1:]
+
+
+def test_advance_without_frame_data_still_updates_counts(server, client, post_frame):
+    # 프레임 없이 카운트만 보내는 기존 동작은 유지한다 (이전 프레임 유지)
+    assert post_frame("advance", 1).status_code == 200
+    frame = server.state.current_frame
+    response = client.post("/update_onecam_advance_frame", json={"face_count": 2, "video_playing": "False"})
+    assert response.status_code == 200
+    assert server.state.current_frame is frame
+    assert server.state.advance_face_count == 2 and server.state.advance_cumulative_face_count == 3
+
+
+@pytest.mark.parametrize("source,field", [("onecam", "frame1"), ("cpp", "image"), ("rpi", "frame")])
+def test_empty_file_gets_korean_message_and_state_is_kept(server, client, post_frame, source, field):
+    assert post_frame(source, 1).status_code == 200
+    s = server.state
+    snapshot = lambda: (s.current_frame1, s.cpp_frame, s.rpi_frame, s.cumulative_face_count,  # noqa: E731
+                        s.cpp_cumulative_count, s.rpi_cumulative_face_count)
+    before = snapshot()
+    path, data = {
+        "onecam": ("/update_frame", {"frame1": (io.BytesIO(b""), "a.jpg"), "frame2": (io.BytesIO(jpeg_bytes()), "b.jpg"),
+                                     "face_count": "1", "video_playing": "False"}),
+        "cpp": ("/update_cpp_frame", {"image": (io.BytesIO(b""), "a.jpg"), "objectCount": "1", "percentage": "5"}),
+        "rpi": ("/update_rpi_frame", {"frame": (io.BytesIO(b""), "a.jpg"), "face_count": "1", "body_count": "1"}),
+    }[source]
+    response = client.post(path, data=data, content_type="multipart/form-data")
+    assert response.status_code == 400
+    assert response.get_json()["message"] == f"이미지를 디코딩할 수 없습니다: ['{field}']"
+    after = snapshot()
+    assert all(a is b or a == b for a, b in zip(after, before))

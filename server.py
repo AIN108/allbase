@@ -205,6 +205,20 @@ def onecam_advance():
     return render_template('onecam_advance.html')
 
 
+def decode_image(data):
+    """JPEG 등 인코딩된 이미지 바이트를 BGR 배열로 바꾼다. 비어 있거나 디코딩할 수 없으면 None."""
+    if not data:
+        return None  # 빈 버퍼는 cv2.imdecode가 None 대신 예외(OpenCV 내부 문구)를 낸다
+    try:
+        return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        return None
+
+
+def decode_error(*fields):
+    return jsonify({"status": "error", "message": f"이미지를 디코딩할 수 없습니다: {list(fields)}"}), 400
+
+
 # OneCam 프레임 업데이트 및 처리
 @app.route('/update_frame', methods=['POST'])
 @require_api_token
@@ -215,14 +229,11 @@ def update_frame():
         # 폼 값 파싱·검증을 먼저 끝낸다. 실패하면 프레임을 포함해 아무 상태도 바꾸지 않는다.
         face_count = int(request.form['face_count'])
         video_playing = request.form['video_playing'] == 'True'
-        npimg1 = np.frombuffer(file1.read(), np.uint8)
-        npimg2 = np.frombuffer(file2.read(), np.uint8)
-        frame1 = cv2.imdecode(npimg1, cv2.IMREAD_COLOR)
-        frame2 = cv2.imdecode(npimg2, cv2.IMREAD_COLOR)
+        frame1 = decode_image(file1.read())
+        frame2 = decode_image(file2.read())
         if frame1 is None or frame2 is None:
             # 깨진 이미지를 저장하면 /get_frame 인코딩이 실패하므로 받지 않는다 (기존 프레임 유지).
-            bad = [name for name, frame in (("frame1", frame1), ("frame2", frame2)) if frame is None]
-            return jsonify({"status": "error", "message": f"이미지를 디코딩할 수 없습니다: {bad}"}), 400
+            return decode_error(*[name for name, frame in (("frame1", frame1), ("frame2", frame2)) if frame is None])
 
         with state.lock:
             state.current_frame1 = frame1
@@ -262,15 +273,14 @@ def update_frame():
 def update_cpp_frame():
     try:
         file = request.files['image']
-        npimg = np.frombuffer(file.read(), np.uint8)
 
         object_count = int(request.form['objectCount'])
         percentage = float(request.form['percentage'])
 
-        frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
+        frame = decode_image(file.read())
         if frame is None:
             # 깨진 이미지는 받지 않는다 (기존 프레임·카운트·로그 유지).
-            return jsonify({"status": "error", "message": "이미지를 디코딩할 수 없습니다: ['image']"}), 400
+            return decode_error('image')
 
         with state.lock:
             state.cpp_frame = frame
@@ -308,15 +318,14 @@ def get_cpp_cumulative_count():
 def update_rpi_frame():
     try:
         file = request.files['frame']
-        npimg = np.frombuffer(file.read(), np.uint8)
 
         face_count = int(request.form['face_count'])
         body_count = int(request.form['body_count'])  # 바디 카운트 추가
 
-        frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
+        frame = decode_image(file.read())
         if frame is None:
             # 깨진 이미지는 받지 않는다 (기존 프레임·카운트·로그 유지).
-            return jsonify({"status": "error", "message": "이미지를 디코딩할 수 없습니다: ['frame']"}), 400
+            return decode_error('frame')
 
         with state.lock:
             state.rpi_frame = frame
@@ -413,13 +422,16 @@ def update_onecam_advance_frame():
         video_playing = data.get('video_playing') == 'True'
         frame_data = data.get('frame_data')
 
+        frame = None
         if frame_data:
-            # 프레임 디코딩
-            frame_bytes = base64.b64decode(frame_data)
-            npimg = np.frombuffer(frame_bytes, np.uint8)
-            frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
-        else:
-            frame = None
+            # 프레임을 보냈는데 디코딩할 수 없으면 받지 않는다 (프레임·카운트·누적값·로그 유지).
+            # 프레임 없이 카운트만 보내는 요청은 기존처럼 처리한다.
+            try:
+                frame = decode_image(base64.b64decode(frame_data))
+            except (TypeError, ValueError):  # 잘못된 base64(binascii.Error는 ValueError의 하위 클래스) 또는 문자열이 아님
+                frame = None
+            if frame is None:
+                return decode_error('frame_data')
 
         with state.lock:
             state.advance_face_count = face_count
