@@ -140,3 +140,25 @@ def test_update_frame_bad_form_does_not_replace_frames(server, client, post_fram
     assert server.state.current_frame2 is before[1]
     assert server.state.cumulative_face_count == before[2]
     assert len(server.state.excel_data_onecam) == rows
+
+
+# --- 빈 파일 ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("source,field", [("onecam", "frame1"), ("cpp", "image"), ("rpi", "frame")])
+def test_empty_file_gets_korean_message_and_state_is_kept(server, client, post_frame, source, field):
+    assert post_frame(source, 1).status_code == 200
+    s = server.state
+    snapshot = lambda: (s.current_frame1, s.cpp_frame, s.rpi_frame, s.cumulative_face_count,  # noqa: E731
+                        s.cpp_cumulative_count, s.rpi_cumulative_face_count)
+    before = snapshot()
+    path, data = {
+        "onecam": ("/update_frame", {"frame1": (io.BytesIO(b""), "a.jpg"), "frame2": (io.BytesIO(jpeg_bytes()), "b.jpg"),
+                                     "face_count": "1", "video_playing": "False"}),
+        "cpp": ("/update_cpp_frame", {"image": (io.BytesIO(b""), "a.jpg"), "objectCount": "1", "percentage": "5"}),
+        "rpi": ("/update_rpi_frame", {"frame": (io.BytesIO(b""), "a.jpg"), "face_count": "1", "body_count": "1"}),
+    }[source]
+    response = client.post(path, data=data, content_type="multipart/form-data")
+    assert response.status_code == 400
+    assert response.get_json()["message"] == f"이미지를 디코딩할 수 없습니다: ['{field}']"
+    after = snapshot()
+    assert all(a is b or a == b for a, b in zip(after, before))
