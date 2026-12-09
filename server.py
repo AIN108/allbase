@@ -422,13 +422,16 @@ def update_onecam_advance_frame():
         video_playing = data.get('video_playing') == 'True'
         frame_data = data.get('frame_data')
 
+        frame = None
         if frame_data:
-            # 프레임 디코딩
-            frame_bytes = base64.b64decode(frame_data)
-            npimg = np.frombuffer(frame_bytes, np.uint8)
-            frame = cv2.imdecode(npimg, cv2.IMREAD_COLOR)
-        else:
-            frame = None
+            # 프레임을 보냈는데 디코딩할 수 없으면 받지 않는다 (프레임·카운트·누적값·로그 유지).
+            # 프레임 없이 카운트만 보내는 요청은 기존처럼 처리한다.
+            try:
+                frame = decode_image(base64.b64decode(frame_data))
+            except (TypeError, ValueError):  # 잘못된 base64(binascii.Error는 ValueError의 하위 클래스) 또는 문자열이 아님
+                frame = None
+            if frame is None:
+                return decode_error('frame_data')
 
         with state.lock:
             state.advance_face_count = face_count
