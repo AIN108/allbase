@@ -139,6 +139,8 @@ python run_server.py
 
 생성된 Excel 파일은 `logs/` 아래에 저장됩니다.
 
+`/export_monitor_data`는 `?log=monitor`(사운드 모니터링) 또는 `?log=onecam_advance`(OneCam Advanced)로 내보낼 로그를 지정합니다. 파라미터가 없으면 이전처럼 요청한 페이지(Referer)로 판단합니다.
+
 ## 보안 범위
 
 현재 API는 실험/연구 환경을 전제로 하며 기본값에서는 인증 기능이 없습니다. 인터넷에 직접 공개하지 말고 신뢰할 수 있는 내부 네트워크에서 사용하세요.

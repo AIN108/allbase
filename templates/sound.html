@@ -426,7 +426,7 @@
         function exportMonitorData() {
             $('#monitor-log').prepend(`<p><span style="color:blue">로그 데이터 내보내기 요청 중...</span></p>`);
 
-            $.get('/export_monitor_data', function(data) {
+            $.get('/export_monitor_data?log=monitor', function(data) {
                 if (data.status === "success") {
                     alert('로그 데이터가 성공적으로 내보내졌습니다. 파일 이름: ' + data.filename);
                     $('#monitor-log').prepend($('<p>').append($('<strong>').text('로그 데이터 내보내기 완료:'), document.createTextNode(` ${data.filename}`)));

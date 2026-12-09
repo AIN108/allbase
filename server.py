@@ -681,9 +681,16 @@ def export_rpi_data():
 # 로그 데이터 내보내기 (모니터링 프로그램)
 @app.route('/export_monitor_data')
 def export_monitor_data():
+    # ?log=onecam_advance|monitor로 내보낼 로그를 지정한다. 없으면 기존 클라이언트를 위해 Referer로 판단한다.
+    log = request.args.get('log')
+    if log is None:
+        log = 'onecam_advance' if request.referrer and 'onecam_advance' in request.referrer else 'monitor'
+    elif log not in ('onecam_advance', 'monitor'):
+        return jsonify({"status": "error", "message": "log는 monitor 또는 onecam_advance여야 합니다"}), 400
+
     with state.lock:
-        # OneCam Advance 페이지에서 요청한 경우
-        if request.referrer and 'onecam_advance' in request.referrer:
+        # OneCam Advance 로그
+        if log == 'onecam_advance':
             # 로그 내보내기 전에 현재 상태 저장
             state.excel_data_onecam_advance.append({
                 'Event': 'Export Log',
